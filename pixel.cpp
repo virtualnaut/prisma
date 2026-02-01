@@ -86,4 +86,5 @@ ColourRGBA VirtualPixel::applyMask(ColourRGBA colour)
     case Masker::Transparency:
         return colour::transparify(colour, maskerValue);
     }
+    return ColourRGBA{0, 0, 0, 0};
 }

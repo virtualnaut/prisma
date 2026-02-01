@@ -1,12 +1,7 @@
-#include "BluetoothSerial.h"
 #include "strip.h"
 #include "controller.h"
+#include "bluetooth.h"
 
-#if !defined(CONFIG_BT_ENABLED) || !defined(CONFIG_BLUEDROID_ENABLED)
-#error Bluetooth is not enabled! Please run `make menuconfig` to and enable it
-#endif
-
-#define HEADER_SIZE 3
 #define LINEAR_VIRTUAL_STRIP_SIZE 6
 #define MATRIX_VIRTUAL_STRIP_SIZE 12
 #define MASK_SIZE 3
@@ -14,20 +9,9 @@
 #define FILL_COLOUR_SIZE 9
 #define FILL_BLEND_SIZE 13
 
-#define MAX_MESSAGE_SIZE 512
-
-BluetoothSerial bluetooth;
-
-uint8_t bluetoothBuffer[BLUETOOTH_BUFFER_SIZE];
-uint16_t contentSize = 0;
-
-bool waitingForSegments = false;
-unsigned int segmentCount = 0;
-unsigned int segmentsReceived = 0;
-unsigned int lastSegmentTime = 0;
+Bluetooth *bluetooth;
 
 Controller lights = Controller(STRIPS, STRIP_COUNT);
-// APA102Driver driver = APA102Driver(12, 14, 13)
 
 uint8_t address[6];
 
@@ -35,124 +19,50 @@ void setup()
 {
     Serial.begin(115200);
 
-    bluetooth.begin(BLUETOOTH_NAME);
-
+    bluetooth = BluetoothFactory::create();
+    bluetooth->onMessage(&processBuffer);
     lights.setMelds(DEFAULT_MELDS);
-    bluetooth.getBtAddress(address);
-
-    Serial.print("Bluetooth address: ");
-    Serial.print(address[0], HEX);
-    Serial.print(":");
-    Serial.print(address[1], HEX);
-    Serial.print(":");
-    Serial.print(address[2], HEX);
-    Serial.print(":");
-    Serial.print(address[3], HEX);
-    Serial.print(":");
-    Serial.print(address[4], HEX);
-    Serial.print(":");
-    Serial.println(address[5], HEX);
 
     Serial.println("PRISMA ready :)");
 }
 
 void loop()
 {
-    while (bluetooth.available())
-    {
-        if (!waitingForSegments || (millis() - lastSegmentTime > BLUETOOTH_SPLIT_MESSAGE_WAIT))
-        {
-            // Ignore everything up to the first hash character.
-            bluetooth.readBytesUntil('#', bluetoothBuffer, BLUETOOTH_BUFFER_SIZE);
-
-            if (!bluetooth.available())
-            {
-                // There was no hash character in the message.
-                return;
-            }
-
-            // Read the size.
-            char sizeBuffer[2];
-            bluetooth.readBytes(sizeBuffer, 2);
-
-            contentSize = ((sizeBuffer[0] << 8) + sizeBuffer[1]) - HEADER_SIZE;
-
-            segmentCount = (int)contentSize / MAX_MESSAGE_SIZE;
-
-            if (segmentCount > 0)
-            {
-                bluetooth.readBytes(bluetoothBuffer, MAX_MESSAGE_SIZE);
-                segmentsReceived = 1;
-                lastSegmentTime = millis();
-                waitingForSegments = true;
-            }
-            else
-            {
-                bluetooth.readBytes(bluetoothBuffer, contentSize);
-                waitingForSegments = false;
-                processBuffer();
-            }
-        }
-        else
-        {
-            if (segmentsReceived == segmentCount)
-            {
-                bluetooth.readBytes(
-                    bluetoothBuffer + segmentsReceived * MAX_MESSAGE_SIZE,
-                    contentSize % MAX_MESSAGE_SIZE);
-                waitingForSegments = false;
-                processBuffer();
-            }
-            else
-            {
-                bluetooth.readBytes(
-                    bluetoothBuffer + segmentsReceived * MAX_MESSAGE_SIZE,
-                    MAX_MESSAGE_SIZE);
-            }
-            segmentsReceived++;
-        }
-    }
+    bluetooth->read();
     delay(5);
 }
 
-void processBuffer()
+void processBuffer(uint8_t *buffer, uint16_t contentSize)
 {
     // Decide what to do based on the first byte.
-    switch (bluetoothBuffer[0])
+    switch (buffer[0])
     {
     case 'M':
-        handleMeld();
+        handleMeld(buffer);
         break;
     case 'V':
-        handleLinearVirtualStrips();
+        handleLinearVirtualStrips(buffer, contentSize);
         break;
     case 'S':
-        handleMatrixStrips();
+        handleMatrixStrips(buffer, contentSize);
         break;
     case 'B':
-        handleMask();
+        handleMask(buffer, contentSize);
         break;
     case 'F':
-        handleFill();
+        handleFill(buffer, contentSize);
         break;
     case 'X':
-        handleMatrix();
+        handleMatrix(buffer);
         break;
     case 'R':
-        handleRegion();
+        handleRegion(buffer, contentSize);
         break;
     case '.':
         lights.clearAll();
-        // lights.setMask(0, (bluetoothBuffer[1] << 8) + bluetoothBuffer[2]);
-        // lights.setMask(1, (bluetoothBuffer[1] << 8) + bluetoothBuffer[2]);
-        // lights.setMask(2, (bluetoothBuffer[1] << 8) + bluetoothBuffer[2]);
-        // lights.setMask(3, (bluetoothBuffer[1] << 8) + bluetoothBuffer[2]);
-        // lights.setMask(4, (bluetoothBuffer[1] << 8) + bluetoothBuffer[2]);
-        // lights.setMask(5, (bluetoothBuffer[1] << 8) + bluetoothBuffer[2]);
-        // lights.draw();
         break;
     case ',':
-        lights.getMatrix()->setPixel(bluetoothBuffer[1], bluetoothBuffer[2], parseRGBA(bluetoothBuffer, 3));
+        lights.getMatrix()->setPixel(buffer[1], buffer[2], parseRGBA(buffer, 3));
         lights.draw();
         break;
 
@@ -164,22 +74,22 @@ void processBuffer()
 /**
  * Handle a meld message
  */
-void handleMeld()
+void handleMeld(uint8_t *buffer)
 {
     bool melds[STRIP_COUNT];
     char order[STRIP_COUNT];
 
     for (unsigned int strip = 0; strip < STRIP_COUNT; strip++)
     {
-        order[strip] = bluetoothBuffer[strip + 1];
-        melds[strip] = ((bluetoothBuffer[(strip / 8) + STRIP_COUNT + 1]) >> (7 - (strip % 8))) & 1;
+        order[strip] = buffer[strip + 1];
+        melds[strip] = ((buffer[(strip / 8) + STRIP_COUNT + 1]) >> (7 - (strip % 8))) & 1;
     }
 
     lights.setMelds(melds);
     lights.setOrder(order);
 }
 
-void handleLinearVirtualStrips()
+void handleLinearVirtualStrips(uint8_t *buffer, uint16_t contentSize)
 {
     static LinearVirtualStripMessage virtualStrips[MAX_VIRTUAL_STRIPS];
     unsigned int stripCount = (contentSize - 1) / LINEAR_VIRTUAL_STRIP_SIZE;
@@ -194,10 +104,10 @@ void handleLinearVirtualStrips()
     for (unsigned int strip = 0; strip < stripCount; strip++)
     {
         virtualStrips[strip] = {
-            (bool)bluetoothBuffer[(strip * LINEAR_VIRTUAL_STRIP_SIZE + 1)],
-            (MaskMode)bluetoothBuffer[(strip * LINEAR_VIRTUAL_STRIP_SIZE + 2)],
-            parseUInt16(bluetoothBuffer, (strip * LINEAR_VIRTUAL_STRIP_SIZE) + 3),
-            parseUInt16(bluetoothBuffer, (strip * LINEAR_VIRTUAL_STRIP_SIZE) + 5)};
+            (bool)buffer[(strip * LINEAR_VIRTUAL_STRIP_SIZE + 1)],
+            (MaskMode)buffer[(strip * LINEAR_VIRTUAL_STRIP_SIZE + 2)],
+            parseUInt16(buffer, (strip * LINEAR_VIRTUAL_STRIP_SIZE) + 3),
+            parseUInt16(buffer, (strip * LINEAR_VIRTUAL_STRIP_SIZE) + 5)};
     }
 
     VirtualStripStatus error = lights.setVirtualStrips(virtualStrips, stripCount);
@@ -220,7 +130,7 @@ void handleLinearVirtualStrips()
     }
 }
 
-void handleMatrixStrips()
+void handleMatrixStrips(uint8_t *buffer, uint16_t contentSize)
 {
     static MatrixVirtualStripMessage virtualStrips[MAX_VIRTUAL_STRIPS];
     unsigned int stripCount = (contentSize - 1) / MATRIX_VIRTUAL_STRIP_SIZE;
@@ -236,20 +146,20 @@ void handleMatrixStrips()
     {
         unsigned int cursor = strip * MATRIX_VIRTUAL_STRIP_SIZE;
         virtualStrips[strip] = {
-            (bool)bluetoothBuffer[(cursor + 1)],
-            (MaskMode)bluetoothBuffer[(cursor + 2)],
-            (bool)bluetoothBuffer[(cursor + 3)],
-            (bool)bluetoothBuffer[(cursor + 4)],
-            parseUInt16(bluetoothBuffer, (cursor) + 5),
-            parseUInt16(bluetoothBuffer, (cursor) + 7),
-            parseUInt16(bluetoothBuffer, (cursor) + 9),
-            parseUInt16(bluetoothBuffer, (cursor) + 11)};
+            (bool)buffer[(cursor + 1)],
+            (MaskMode)buffer[(cursor + 2)],
+            (bool)buffer[(cursor + 3)],
+            (bool)buffer[(cursor + 4)],
+            parseUInt16(buffer, (cursor) + 5),
+            parseUInt16(buffer, (cursor) + 7),
+            parseUInt16(buffer, (cursor) + 9),
+            parseUInt16(buffer, (cursor) + 11)};
     }
 
     lights.getMatrix()->setVirtualStrips(virtualStrips, stripCount);
 }
 
-void handleMask()
+void handleMask(uint8_t *buffer, uint16_t contentSize)
 {
     unsigned int maskCount = (contentSize - 1) / MASK_SIZE;
 
@@ -265,29 +175,29 @@ void handleMask()
     for (unsigned int mask = 0; mask < maskCount; mask++)
     {
         lights.setMask(
-            bluetoothBuffer[(mask * MASK_SIZE) + 1],
-            parseUInt16(bluetoothBuffer, (mask * MASK_SIZE) + 2));
-        // (uint16_t)((bluetoothBuffer[(mask * MASK_SIZE) + 2] << 8) + (bluetoothBuffer[(mask * MASK_SIZE) + 3])));
+            buffer[(mask * MASK_SIZE) + 1],
+            parseUInt16(buffer, (mask * MASK_SIZE) + 2));
+        // (uint16_t)((buffer[(mask * MASK_SIZE) + 2] << 8) + (buffer[(mask * MASK_SIZE) + 3])));
     }
     lights.draw();
 }
 
-void handleFill()
+void handleFill(uint8_t *buffer, uint16_t contentSize)
 {
     unsigned int cursor = 3;
 
-    unsigned int strip = bluetoothBuffer[1];
-    bool redraw = bluetoothBuffer[2];
+    unsigned int strip = buffer[1];
+    bool redraw = buffer[2];
 
     while (cursor < contentSize)
     {
-        switch (bluetoothBuffer[cursor])
+        switch (buffer[cursor])
         {
         case 'c':
-            cursor = handleFillColour(strip, cursor);
+            cursor = handleFillColour(strip, cursor, buffer);
             break;
         case 'b':
-            cursor = handleFillBlend(strip, cursor);
+            cursor = handleFillBlend(strip, cursor, buffer);
             break;
         default:
             Serial.println("Invalid strip fill definition");
@@ -302,21 +212,21 @@ void handleFill()
     }
 }
 
-void handleMatrix()
+void handleMatrix(uint8_t *buffer)
 {
-    lights.initialiseMatrix(bluetoothBuffer[1], bluetoothBuffer[2]);
+    lights.initialiseMatrix(buffer[1], buffer[2]);
     Matrix *matrix = lights.getMatrix();
 
-    matrix->setHorizontalFlip(bluetoothBuffer[3]);
-    matrix->setVerticalFlip(bluetoothBuffer[4]);
+    matrix->setHorizontalFlip(buffer[3]);
+    matrix->setVerticalFlip(buffer[4]);
 
     Serial.println("Device has entered matrix mode");
 }
 
-void handleRegion()
+void handleRegion(uint8_t *buffer, uint16_t contentSize)
 {
-    unsigned int count = bluetoothBuffer[3] * bluetoothBuffer[4];
-    bool clear = bluetoothBuffer[5];
+    unsigned int count = buffer[3] * buffer[4];
+    bool clear = buffer[5];
     ColourRGBA colours[count];
 
     unsigned int cursor = 6;
@@ -324,7 +234,7 @@ void handleRegion()
 
     while (cursor < contentSize)
     {
-        colours[pixel] = parseRGBA(bluetoothBuffer, cursor);
+        colours[pixel] = parseRGBA(buffer, cursor);
         cursor += 4;
         pixel++;
     }
@@ -335,20 +245,20 @@ void handleRegion()
     }
 
     lights.getMatrix()
-        ->setRegion(bluetoothBuffer[1], bluetoothBuffer[2], bluetoothBuffer[3], bluetoothBuffer[4], colours);
+        ->setRegion(buffer[1], buffer[2], buffer[3], buffer[4], colours);
     lights.draw();
 }
 
-unsigned int handleFillColour(unsigned int strip, unsigned int cursor)
+unsigned int handleFillColour(unsigned int strip, unsigned int cursor, uint8_t *buffer)
 {
     VirtualStrip *virtualStrip = lights.getVirtualStrip(strip);
 
     if (virtualStrip != nullptr)
     {
         virtualStrip->applyColourRange(
-            parseUInt16(bluetoothBuffer, cursor + 1),
-            parseUInt16(bluetoothBuffer, cursor + 3),
-            parseRGBA(bluetoothBuffer, cursor + 5));
+            parseUInt16(buffer, cursor + 1),
+            parseUInt16(buffer, cursor + 3),
+            parseRGBA(buffer, cursor + 5));
     }
     else
     {
@@ -358,17 +268,17 @@ unsigned int handleFillColour(unsigned int strip, unsigned int cursor)
     return cursor + FILL_COLOUR_SIZE;
 }
 
-unsigned int handleFillBlend(unsigned int strip, unsigned int cursor)
+unsigned int handleFillBlend(unsigned int strip, unsigned int cursor, uint8_t *buffer)
 {
     VirtualStrip *virtualStrip = lights.getVirtualStrip(strip);
 
     if (virtualStrip != nullptr)
     {
         virtualStrip->applyBlendRange(
-            parseUInt16(bluetoothBuffer, cursor + 1),
-            parseUInt16(bluetoothBuffer, cursor + 3),
-            parseRGBA(bluetoothBuffer, cursor + 5),
-            parseRGBA(bluetoothBuffer, cursor + 9));
+            parseUInt16(buffer, cursor + 1),
+            parseUInt16(buffer, cursor + 3),
+            parseRGBA(buffer, cursor + 5),
+            parseRGBA(buffer, cursor + 9));
     }
     else
     {

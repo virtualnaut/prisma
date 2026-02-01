@@ -19,11 +19,11 @@ class Driver
 public:
     Driver(unsigned int count, unsigned int dataPin, unsigned int clockPin);
 
-    virtual void draw(ColourRGB *colours){};
-    virtual void prepare(ColourRGB *colours){};
+    virtual void render(ColourRGB *colours) {};
+    virtual bool supportsParallelisation();
 
     bool queueEmpty = true;
-    virtual uint8_t popPrepared(){};
+    virtual uint8_t popPrepared() = 0;
 
 protected:
     unsigned int count;
@@ -45,11 +45,10 @@ public:
  */
 class APA102Driver : public virtual Driver
 {
-
 public:
-    APA102Driver(unsigned int count, unsigned int dataPin, unsigned int clockPin) : Driver(count, dataPin, clockPin){};
-    // void draw(ColourRGB *colours);
-    void prepare(ColourRGB *colours);
+    APA102Driver(unsigned int count, unsigned int dataPin, unsigned int clockPin);
+    void render(ColourRGB *colours);
+    bool supportsParallelisation();
 
     uint8_t popPrepared();
 
@@ -79,7 +78,8 @@ class WS2812BDriver : public virtual Driver
 
 public:
     WS2812BDriver(unsigned int count, unsigned int dataPin, unsigned int clockPin);
-    void draw(ColourRGB *colours);
+    void render(ColourRGB *colours);
+    uint8_t popPrepared();
 
 protected:
     NeoPixelBus<NEO_PIXEL_COLOUR_FEATURE, NEO_PIXEL_METHOD> *driverStrip;

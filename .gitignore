@@ -1,4 +1,3 @@
 setup.h
-setup.h.stella
-setup.h.acies
-setup.h.matrix
+setup.h.*
+!setup.h.example

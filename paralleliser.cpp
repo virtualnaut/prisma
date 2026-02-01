@@ -3,16 +3,21 @@
 void Paralleliser::draw(std::vector<Strip *> strips)
 {
     std::vector<unsigned int> clockPins;
+    std::vector<Strip *> supportedStrips;
 
     for (unsigned int i = 0; i < strips.size(); i++)
     {
         Strip *strip = strips.at(i);
-        strip->prepare();
+        strip->draw();
 
-        // If we haven't seen this pin before, remember it.
-        if (std::find(clockPins.begin(), clockPins.end(), strip->clockPin) == clockPins.end())
+        if (strip->driver->supportsParallelisation())
         {
-            clockPins.push_back(strip->clockPin);
+            // If we haven't seen this pin before, remember it.
+            if (std::find(clockPins.begin(), clockPins.end(), strip->clockPin) == clockPins.end())
+            {
+                clockPins.push_back(strip->clockPin);
+            }
+            supportedStrips.push_back(strip);
         }
     }
 
@@ -25,39 +30,10 @@ void Paralleliser::draw(std::vector<Strip *> strips)
 
         std::vector<uint8_t> values;
 
-        for (unsigned int i = 0; i < strips.size(); i++)
+        for (unsigned int i = 0; i < supportedStrips.size(); i++)
         {
-            Strip *strip = strips.at(i);
-            // if (i == 0)
-            // {
-            //     Serial.printf("Value: %d\n", value);
-            // }
+            Strip *strip = supportedStrips.at(i);
             values.push_back(strip->driver->popPrepared());
-            // Strip *strip = strips.at(i);
-            // uint8_t value = strip->driver->popPrepared();
-
-            // Serial.printf("Value: %d\n", value);
-
-            // for (int bit = 7; bit >= 0; bit--)
-            // {
-            //     digitalWrite(strip->dataPin, (value >> bit) & 1);
-            //     // digitalWrite(12, (value >> bit) & 1);
-            //     // digitalWrite(27, (value >> bit) & 1);
-            //     // digitalWrite(26, (value >> bit) & 1);
-            //     // digitalWrite(25, (value >> bit) & 1);
-            //     // digitalWrite(33, (value >> bit) & 1);
-            //     // digitalWrite(32, (value >> bit) & 1);
-            //     // digitalWrite(2, (value >> bit) & 1);
-            //     // digitalWrite(strip->clockPin, HIGH);
-            //     // digitalWrite(strip->clockPin, LOW);
-            //     digitalWrite(13, HIGH);
-            //     digitalWrite(13, LOW);
-            // for (unsigned int i = 0; i < clockPins.size(); i++)
-            // {
-            //     digitalWrite(13, HIGH);
-            //     digitalWrite(13, LOW);
-            // }
-            // }
             allEmpty = allEmpty && strip->driver->queueEmpty;
         }
 
@@ -65,7 +41,7 @@ void Paralleliser::draw(std::vector<Strip *> strips)
         {
             for (unsigned int i = 0; i < values.size(); i++)
             {
-                digitalWrite(strips.at(i)->dataPin, (values.at(i) >> bit) & 1);
+                digitalWrite(supportedStrips.at(i)->dataPin, (values.at(i) >> bit) & 1);
             }
 
             for (unsigned int i = 0; i < clockPins.size(); i++)

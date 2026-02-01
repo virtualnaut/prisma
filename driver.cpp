@@ -5,6 +5,11 @@ Driver::Driver(unsigned int count, unsigned int dataPin, unsigned int clockPin)
 {
 }
 
+bool Driver::supportsParallelisation()
+{
+    return false;
+}
+
 Driver *DriverFactory::create(unsigned int count, unsigned int dataPin, unsigned int clockPin, LEDChip ledType)
 {
     switch (ledType)
@@ -15,25 +20,25 @@ Driver *DriverFactory::create(unsigned int count, unsigned int dataPin, unsigned
 
     case LEDChip::WS2812B:
         return new WS2812BDriver(count, dataPin, clockPin);
+    default:
+        Serial.println("Invalid LED chip selected, defaulting to APA102");
+        return new APA102Driver(count, dataPin, clockPin);
     }
 }
 
-// void APA102Driver::draw(ColourRGB *colours)
-// {
-//     initialisePins();
-//     startFrame();
-
-//     for (unsigned int colour = 0; colour < count; colour++)
-//     {
-//         sendPixel(colours[colour]);
-//     }
-
-//     endFrame();
-// }
-
-void APA102Driver::prepare(ColourRGB *colours)
+APA102Driver::APA102Driver(unsigned int count, unsigned int dataPin, unsigned int clockPin)
+    : Driver(count, dataPin, clockPin)
 {
     initialisePins();
+}
+
+bool APA102Driver::supportsParallelisation()
+{
+    return true;
+}
+
+void APA102Driver::render(ColourRGB *colours)
+{
     startFrame();
 
     for (unsigned int colour = 0; colour < count; colour++)
@@ -121,7 +126,7 @@ WS2812BDriver::WS2812BDriver(unsigned int count, unsigned int dataPin, unsigned 
     driverStrip->Show();
 }
 
-void WS2812BDriver::draw(ColourRGB *colours)
+void WS2812BDriver::render(ColourRGB *colours)
 {
     for (unsigned int pixel = 0; pixel < count; pixel++)
     {
@@ -130,4 +135,9 @@ void WS2812BDriver::draw(ColourRGB *colours)
         driverStrip->SetPixelColor(pixel, c);
     }
     driverStrip->Show();
+}
+
+uint8_t WS2812BDriver::popPrepared()
+{
+    return 0;
 }

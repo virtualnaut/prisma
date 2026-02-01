@@ -44,12 +44,5 @@ void Strip::draw()
 {
     ColourRGB colours[count];
     render(colours);
-    this->driver->draw(colours);
-}
-
-void Strip::prepare()
-{
-    ColourRGB colours[count];
-    render(colours);
-    this->driver->prepare(colours);
+    this->driver->render(colours);
 }
