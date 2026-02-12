@@ -20,7 +20,7 @@ void setup()
     Serial.begin(115200);
 
     bluetooth = BluetoothFactory::create();
-    bluetooth->onMessage(&processBuffer);
+    bluetooth->setMessageHandler(&processBuffer);
     lights.setMelds(DEFAULT_MELDS);
 
     Serial.println("PRISMA ready :)");
@@ -32,7 +32,7 @@ void loop()
     delay(5);
 }
 
-void processBuffer(uint8_t *buffer, uint16_t contentSize)
+void processBuffer(const uint8_t *buffer, uint16_t contentSize)
 {
     // Decide what to do based on the first byte.
     switch (buffer[0])
@@ -74,7 +74,7 @@ void processBuffer(uint8_t *buffer, uint16_t contentSize)
 /**
  * Handle a meld message
  */
-void handleMeld(uint8_t *buffer)
+void handleMeld(const uint8_t *buffer)
 {
     bool melds[STRIP_COUNT];
     char order[STRIP_COUNT];
@@ -89,7 +89,7 @@ void handleMeld(uint8_t *buffer)
     lights.setOrder(order);
 }
 
-void handleLinearVirtualStrips(uint8_t *buffer, uint16_t contentSize)
+void handleLinearVirtualStrips(const uint8_t *buffer, uint16_t contentSize)
 {
     static LinearVirtualStripMessage virtualStrips[MAX_VIRTUAL_STRIPS];
     unsigned int stripCount = (contentSize - 1) / LINEAR_VIRTUAL_STRIP_SIZE;
@@ -130,7 +130,7 @@ void handleLinearVirtualStrips(uint8_t *buffer, uint16_t contentSize)
     }
 }
 
-void handleMatrixStrips(uint8_t *buffer, uint16_t contentSize)
+void handleMatrixStrips(const uint8_t *buffer, uint16_t contentSize)
 {
     static MatrixVirtualStripMessage virtualStrips[MAX_VIRTUAL_STRIPS];
     unsigned int stripCount = (contentSize - 1) / MATRIX_VIRTUAL_STRIP_SIZE;
@@ -159,7 +159,7 @@ void handleMatrixStrips(uint8_t *buffer, uint16_t contentSize)
     lights.getMatrix()->setVirtualStrips(virtualStrips, stripCount);
 }
 
-void handleMask(uint8_t *buffer, uint16_t contentSize)
+void handleMask(const uint8_t *buffer, uint16_t contentSize)
 {
     unsigned int maskCount = (contentSize - 1) / MASK_SIZE;
 
@@ -182,7 +182,7 @@ void handleMask(uint8_t *buffer, uint16_t contentSize)
     lights.draw();
 }
 
-void handleFill(uint8_t *buffer, uint16_t contentSize)
+void handleFill(const uint8_t *buffer, uint16_t contentSize)
 {
     unsigned int cursor = 3;
 
@@ -212,7 +212,7 @@ void handleFill(uint8_t *buffer, uint16_t contentSize)
     }
 }
 
-void handleMatrix(uint8_t *buffer)
+void handleMatrix(const uint8_t *buffer)
 {
     lights.initialiseMatrix(buffer[1], buffer[2]);
     Matrix *matrix = lights.getMatrix();
@@ -223,7 +223,7 @@ void handleMatrix(uint8_t *buffer)
     Serial.println("Device has entered matrix mode");
 }
 
-void handleRegion(uint8_t *buffer, uint16_t contentSize)
+void handleRegion(const uint8_t *buffer, uint16_t contentSize)
 {
     unsigned int count = buffer[3] * buffer[4];
     bool clear = buffer[5];
@@ -249,7 +249,7 @@ void handleRegion(uint8_t *buffer, uint16_t contentSize)
     lights.draw();
 }
 
-unsigned int handleFillColour(unsigned int strip, unsigned int cursor, uint8_t *buffer)
+unsigned int handleFillColour(unsigned int strip, unsigned int cursor, const uint8_t *buffer)
 {
     VirtualStrip *virtualStrip = lights.getVirtualStrip(strip);
 
@@ -268,7 +268,7 @@ unsigned int handleFillColour(unsigned int strip, unsigned int cursor, uint8_t *
     return cursor + FILL_COLOUR_SIZE;
 }
 
-unsigned int handleFillBlend(unsigned int strip, unsigned int cursor, uint8_t *buffer)
+unsigned int handleFillBlend(unsigned int strip, unsigned int cursor, const uint8_t *buffer)
 {
     VirtualStrip *virtualStrip = lights.getVirtualStrip(strip);
 
@@ -289,12 +289,12 @@ unsigned int handleFillBlend(unsigned int strip, unsigned int cursor, uint8_t *b
     return cursor + FILL_BLEND_SIZE;
 }
 
-uint16_t parseUInt16(uint8_t *buffer, unsigned int offset)
+uint16_t parseUInt16(const uint8_t *buffer, unsigned int offset)
 {
     return (buffer[offset] << 8) + (buffer[offset + 1]);
 }
 
-ColourRGBA parseRGBA(uint8_t *buffer, unsigned int offset)
+ColourRGBA parseRGBA(const uint8_t *buffer, unsigned int offset)
 {
     return {
         buffer[offset],
